@@ -1,0 +1,205 @@
+//
+// Copyright © 2026 Pink Tech. All rights reserved.
+//
+
+import Foundation
+
+/// A collection of errors related to the speech session lifecycle.
+enum SpeechSessionError: LocalizedError {
+    /// The session is already capturing and transcribing.
+    case alreadyRunning
+
+    // MARK: - Computed Properties
+
+    var errorDescription: String? {
+        switch self {
+        case .alreadyRunning:
+            "The speech session is already running."
+        }
+    }
+}
+
+/// A high-level facade over the speech transcription pipeline.
+///
+/// `SpeechSession` owns the full lifecycle so consumers don't need to know
+/// about devices, processors, or their start order: it validates microphone
+/// and speech-recognition permissions, creates the `SpeechOutputProcessor`
+/// (downloading speech assets when needed), registers it with its `AudioDevice`,
+/// and starts capturing. Consumers call `start()` to receive the transcript
+/// stream and `stop()` to tear everything down.
+///
+/// The session is context-agnostic: the same API serves live transcription
+/// during a video recording, standalone dictation, or any future consumer.
+/// The context is expressed only through the configurations provided at creation.
+///
+/// ```swift
+/// let session = SpeechSession(source: videoDevice)
+///
+/// for await segment in try await session.start() {
+///     transcript += segment
+/// }
+///
+/// session.stop()
+/// ```
+@MainActor
+final class SpeechSession {
+    // MARK: - Private Properties
+
+    private var isPreparing = false
+    private var isStarting = false
+    private let locale: Locale
+    private var preparedProcessor: SpeechOutputProcessor?
+    private var processor: SpeechOutputProcessor?
+    private let processorConfiguration: SpeechProcessorConfiguration
+    private let source: any AudioBufferSource
+
+    // MARK: - Properties
+
+    /// The current lifecycle state of the session.
+    ///
+    /// Starts as `.initialized` and transitions through `running`, `finished`,
+    /// or `failed` according to the component's workflow. See `RecordingState`
+    /// for the allowed transitions enforced by the state machine.
+    private(set) var state = RecordingState.initialized
+
+    // MARK: - Initializer
+
+    /// Creates a new speech session.
+    ///
+    /// Marked `nonisolated` so it can be called from nonisolated contexts,
+    /// such as a view model's initializer; it only assigns stored properties.
+    ///
+    /// - Parameters:
+    ///   - source: The source of captured audio buffers. Defaults to a standalone
+    ///     `AudioDevice`; pass a `VideoDevice` to transcribe the audio of an
+    ///     active capture session.
+    ///   - locale: The locale used for transcription. Defaults to `es-MX`.
+    ///   - processorConfiguration: The voice-activity detection thresholds.
+    ///     Defaults to `SpeechProcessorConfiguration()`.
+    nonisolated init(
+        source: any AudioBufferSource = AudioDevice(),
+        locale: Locale = Locale(identifier: "es-MX"),
+        processorConfiguration: SpeechProcessorConfiguration = SpeechProcessorConfiguration()
+    ) {
+        self.locale = locale
+        self.processorConfiguration = processorConfiguration
+        self.source = source
+    }
+
+    // MARK: - Instance methods
+
+    /// Prepares the speech pipeline ahead of time so `start()` is fast.
+    ///
+    /// Configures the shared audio session and pre-creates the speech processor,
+    /// which downloads the speech assets on first use (potentially slow). Call it
+    /// when the consuming screen appears; it is safe to call repeatedly.
+    func prepare() async {
+        prepareAudioSession()
+
+        guard !isPreparing, preparedProcessor == nil, processor == nil else { return }
+
+        isPreparing = true
+        defer { isPreparing = false }
+
+        do {
+            preparedProcessor = try await SpeechOutputProcessor.create(
+                locale: locale,
+                configuration: processorConfiguration
+            )
+        } catch {
+            print("SpeechSession: unable to prepare processor:", error)
+        }
+    }
+
+    /// Configures and activates the shared audio session for capture.
+    ///
+    /// Call this before starting an `AVCaptureSession` that has
+    /// `automaticallyConfiguresApplicationAudioSession` disabled, so the audio
+    /// session is configured exactly once and never reconfigured mid-capture.
+    func prepareAudioSession() {
+        do {
+            try source.configureAudioSessionIfNeeded()
+        } catch {
+            print("SpeechSession: unable to configure audio session:", error)
+        }
+    }
+
+    /// Starts capturing and transcribing, returning the transcript stream.
+    ///
+    /// Requests microphone and speech-recognition access, builds the
+    /// transcription pipeline, and starts capture. The returned stream yields
+    /// transcribed text segments and finishes when the session ends.
+    ///
+    /// - Returns: An `AsyncStream` of transcribed text segments.
+    /// - Throws: `SpeechSessionError.alreadyRunning` if the session is active,
+    ///           `AudioDeviceError.notAuthorized` or `SpeechProcessorError.notAuthorized`
+    ///           when access is denied, or any error from building the pipeline.
+    func start() async throws -> AsyncStream<String> {
+        guard !isStarting, processor == nil, state.canTransition(to: .running) else {
+            throw SpeechSessionError.alreadyRunning
+        }
+
+        isStarting = true
+        defer { isStarting = false }
+
+        guard await source.requestAudioAccess() else {
+            throw AudioDeviceError.notAuthorized
+        }
+
+        guard await SpeechOutputProcessor.requestAccess() else {
+            throw SpeechProcessorError.notAuthorized
+        }
+
+        do {
+            let processor = try await makeProcessor()
+
+            let transcripts = processor.transcripts()
+
+            source.add(processor)
+            processor.startProcessing()
+            try source.startAudioCapture()
+
+            self.processor = processor
+            state = .running
+
+            print("SpeechSession: started")
+
+            return transcripts
+        } catch {
+            state = .failed
+            throw error
+        }
+    }
+
+    /// Stops capturing and finalizes the transcription pipeline.
+    ///
+    /// Stops the audio device (which flushes and finishes the registered
+    /// processors) and unregisters the active processor. Safe to call when
+    /// the session isn't running. The session can be started again afterward.
+    func stop() {
+        guard let processor else { return }
+
+        source.endAudioCapture()
+        source.remove(processor)
+
+        self.processor = nil
+
+        if state.canTransition(to: .finished) {
+            state = .finished
+        }
+    }
+    
+    // MARK: - Private methods
+    
+    private func makeProcessor() async throws -> SpeechOutputProcessor {
+        if let preparedProcessor {
+            self.preparedProcessor = nil
+            return preparedProcessor
+        }
+        
+        return try await SpeechOutputProcessor.create(
+            locale: locale,
+            configuration: processorConfiguration
+        )
+    }
+}

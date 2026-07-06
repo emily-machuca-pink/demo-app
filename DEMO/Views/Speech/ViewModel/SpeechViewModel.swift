@@ -1,0 +1,89 @@
+//
+// Copyright © 2026 Pink Tech. All rights reserved.
+//
+
+import Combine
+import Foundation
+
+@MainActor
+final class SpeechViewModel: ObservableObject {
+    // MARK: - Private Properties
+
+    private let session: SpeechSession
+    private var transcriptTask: Task<Void, Never>?
+
+    // MARK: - Published Properties
+
+    /// Indicates whether the microphone is being captured and transcribed.
+    @Published private(set) var isRecording = false
+
+    /// The accumulated transcription text.
+    @Published private(set) var transcript = ""
+
+    // MARK: - Initializer
+
+    /// Creates a new speech view model.
+    ///
+    /// Marked `nonisolated` so it can be called from nonisolated contexts,
+    /// such as a SwiftUI view's initializer; it only assigns stored properties.
+    ///
+    /// - Parameter session: The speech session. Defaults to a standalone
+    ///   session backed by the device microphone (`AudioDevice`).
+    nonisolated init(session: SpeechSession = SpeechSession()) {
+        self.session = session
+    }
+
+    // MARK: - Instance methods
+
+    /// Preloads the speech assets so `start()` is fast.
+    ///
+    /// Call it when the consuming screen appears; it is safe to call repeatedly.
+    func prepare() async {
+        await session.prepare()
+    }
+
+    /// Starts capturing and transcribing the microphone.
+    ///
+    /// Segments are accumulated into the published `transcript`. When the
+    /// stream finishes on its own (for example, after an analysis error),
+    /// `isRecording` returns to `false` automatically.
+    func start() async {
+        guard !isRecording else { return }
+
+        do {
+            let transcripts = try await session.start()
+
+            isRecording = true
+            transcript = ""
+
+            transcriptTask = Task { [weak self] in
+                for await segment in transcripts {
+                    guard let self, !Task.isCancelled else { return }
+
+                    self.transcript += self.transcript.isEmpty ? segment : " \(segment)"
+                }
+
+                self?.isRecording = false
+            }
+        } catch {
+            print("SpeechViewModel: unable to start:", error)
+        }
+    }
+
+    /// Stops capturing and finalizes the transcription.
+    ///
+    /// The transcript task is intentionally NOT cancelled: stopping finalizes
+    /// the analysis, which delivers the last results moments later — the task
+    /// drains them into `transcript` and completes when the stream finishes.
+    /// The next processor is preloaded so a following `start()` is immediate.
+    func stop() {
+        session.stop()
+
+        isRecording = false
+        transcriptTask = nil
+
+        Task {
+            await session.prepare()
+        }
+    }
+}
