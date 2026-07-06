@@ -1,3 +1,4 @@
+// CameraView.swift
 import AVKit
 import SwiftUI
 
@@ -184,7 +185,7 @@ struct CameraView: View {
 
     private var recordedVideoBinding: Binding<RecordedVideo?> {
         Binding {
-            viewModel.recordedVideoURL.map(RecordedVideo.init)
+            viewModel.recordedVideoURL.map { RecordedVideo(url: $0, transcript: viewModel.transcript) }
         } set: { newValue in
             if newValue == nil {
                 viewModel.clearRecordedVideo()
@@ -201,6 +202,7 @@ private struct CapturedImage: Identifiable {
 private struct RecordedVideo: Identifiable {
     let id = UUID()
     let url: URL
+    let transcript: String
 }
 
 private struct CapturedPhotoView: View {
@@ -239,6 +241,19 @@ private struct RecordedVideoView: View {
 
             VideoPlayer(player: AVPlayer(url: video.url))
                 .ignoresSafeArea()
+
+            if !video.transcript.isEmpty {
+                VStack {
+                    Spacer()
+                    Text(video.transcript)
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                        .padding()
+                        .frame(maxWidth: .infinity)
+                        .background(.black.opacity(0.55))
+                }
+                .ignoresSafeArea()
+            }
 
             Button(action: onClose) {
                 Image(systemName: "xmark")

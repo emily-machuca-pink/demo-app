@@ -1,3 +1,4 @@
+// CameraService.swift
 @preconcurrency import AVFoundation
 import UIKit
 
@@ -37,11 +38,18 @@ final class CameraService: NSObject {
     private let sessionQueue = DispatchQueue(label: "CameraService.sessionQueue")
     private let photoOutput = AVCapturePhotoOutput()
     private let movieOutput = AVCaptureMovieFileOutput()
+    private let audioDataOutput = AVCaptureAudioDataOutput()
+    private let audioDataOutputQueue = DispatchQueue(label: "CameraService.audioDataOutput")
+
     private var currentVideoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
     private var currentPosition: AVCaptureDevice.Position = .back
     private var photoCaptureContinuation: CheckedContinuation<UIImage, Error>?
     private var videoRecordingContinuation: CheckedContinuation<URL, Error>?
+
+    /// Se llama con cada buffer de audio en vivo mientras la sesión está corriendo.
+    /// El consumidor (CameraViewModel) decide cuándo reenviarlo al SpeechManager.
+    var onAudioSampleBuffer: ((CMSampleBuffer) -> Void)?
 
     private(set) var isConfigured = false
 
@@ -201,6 +209,15 @@ final class CameraService: NSObject {
                 connection.preferredVideoStabilizationMode = .auto
             }
 
+            audioDataOutput.setSampleBufferDelegate(self, queue: audioDataOutputQueue)
+
+            guard session.canAddOutput(audioDataOutput) else {
+                session.commitConfiguration()
+                throw CameraError.cannotAddOutput
+            }
+
+            session.addOutput(audioDataOutput)
+
             session.commitConfiguration()
             isConfigured = true
         } catch {
@@ -302,5 +319,16 @@ extension CameraService: AVCaptureFileOutputRecordingDelegate {
 
         videoRecordingContinuation?.resume(returning: outputFileURL)
         videoRecordingContinuation = nil
+    }
+}
+
+extension CameraService: AVCaptureAudioDataOutputSampleBufferDelegate {
+
+    func captureOutput(
+        _ output: AVCaptureOutput,
+        didOutput sampleBuffer: CMSampleBuffer,
+        from connection: AVCaptureConnection
+    ) {
+        onAudioSampleBuffer?(sampleBuffer)
     }
 }

@@ -1,6 +1,9 @@
+// CameraViewModel.swift
 import Combine
 import SwiftUI
 import UIKit
+import Speech
+import AVFoundation
 
 @MainActor
 final class CameraViewModel: ObservableObject {
@@ -18,8 +21,11 @@ final class CameraViewModel: ObservableObject {
     @Published private(set) var recordedVideoURL: URL?
     @Published private(set) var isCapturingPhoto = false
     @Published private(set) var isRecordingVideo = false
+    @Published private(set) var transcript: String = ""
 
     let cameraService: CameraService
+
+    private var speechManager: SpeechManager?
 
     init() {
         self.cameraService = CameraService()
@@ -38,6 +44,7 @@ final class CameraViewModel: ObservableObject {
         }
 
         _ = await cameraService.requestAudioPermission()
+        _ = await requestSpeechPermission()
 
         do {
             try await cameraService.configure()
@@ -50,6 +57,7 @@ final class CameraViewModel: ObservableObject {
 
     func stopCamera() {
         isRecordingVideo = false
+        cameraService.onAudioSampleBuffer = nil
         cameraService.stop()
     }
 
@@ -88,15 +96,29 @@ final class CameraViewModel: ObservableObject {
 
     func clearRecordedVideo() {
         recordedVideoURL = nil
+        transcript = ""
     }
+
+    // MARK: - Grabación + transcripción
 
     private func startVideoRecording() async {
         guard !isRecordingVideo else { return }
 
         do {
+            let speechManager = try await SpeechManager.create()
+            self.speechManager = speechManager
+
+            cameraService.onAudioSampleBuffer = { [weak speechManager] sampleBuffer in
+                speechManager?.processAudioSampleBuffer(sampleBuffer)
+            }
+
+            try speechManager.startAnalyzing()
+
             try await cameraService.startRecording()
             isRecordingVideo = true
         } catch {
+            cameraService.onAudioSampleBuffer = nil
+            speechManager = nil
             state = .failed(error.localizedDescription)
         }
     }
@@ -111,5 +133,22 @@ final class CameraViewModel: ObservableObject {
             isRecordingVideo = false
             state = .failed(error.localizedDescription)
         }
+
+        cameraService.onAudioSampleBuffer = nil
+
+        if let speechManager {
+            transcript = await speechManager.stopAnalyzing()
+        }
+        speechManager = nil
+    }
+
+    private func requestSpeechPermission() async -> Bool {
+        let status = await withCheckedContinuation {
+            (continuation: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status)
+            }
+        }
+        return status == .authorized
     }
 }
