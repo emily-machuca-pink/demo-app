@@ -3,6 +3,7 @@
 //
 
 import Foundation
+import Speech
 
 /// A collection of errors related to the speech session lifecycle.
 enum SpeechSessionError: LocalizedError {
@@ -134,7 +135,7 @@ final class SpeechSession {
     /// - Throws: `SpeechSessionError.alreadyRunning` if the session is active,
     ///           `AudioDeviceError.notAuthorized` or `SpeechProcessorError.notAuthorized`
     ///           when access is denied, or any error from building the pipeline.
-    func start() async throws -> AsyncStream<String> {
+    func start() async throws -> AsyncStream<SpeechTranscriber.Result> {
         guard !isStarting, processor == nil, state.canTransition(to: .running) else {
             throw SpeechSessionError.alreadyRunning
         }

@@ -24,8 +24,7 @@ final class SpeechOutputProcessor {
     private let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
     private let inputSequence: AsyncStream<AnalyzerInput>
     private var transcriptionTask: Task<Void, Never>?
-    private var transcriptStream: AsyncStream<String>?
-
+    private var transcriptStream: AsyncStream<SpeechTranscriber.Result>?
     // MARK: - Properties
 
     /// The speech analyzer that drives the transcription session.
@@ -187,7 +186,7 @@ final class SpeechOutputProcessor {
     /// calls return the same stream instead of starting a second iteration.
     ///
     /// - Returns: An `AsyncStream` of transcribed text segments.
-    func transcripts() -> AsyncStream<String> {
+    func transcripts() -> AsyncStream<SpeechTranscriber.Result> {
         if let transcriptStream {
             return transcriptStream
         }
@@ -196,11 +195,10 @@ final class SpeechOutputProcessor {
             self.transcriptionTask = Task {
                 do {
                     for try await result in self.transcriber.results {
-                        let text = String(result.text.characters)
                         if result.isFinal {
-                            continuation.yield(text)
+                            continuation.yield(result)
                         } else {
-                            print("Transcript:", text)
+                            print("Transcript:", result.text)
                         }
                     }
                 } catch {

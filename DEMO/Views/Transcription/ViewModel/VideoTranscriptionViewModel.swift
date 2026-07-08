@@ -6,6 +6,7 @@ import Combine
 import Foundation
 import PhotosUI
 import SwiftUI
+import Speech
 
 @MainActor
 final class VideoTranscriptionViewModel: ObservableObject {
@@ -89,8 +90,12 @@ final class VideoTranscriptionViewModel: ObservableObject {
 
             state = .transcribing
 
-            for await segment in transcripts {
-                transcript += transcript.isEmpty ? segment : " \(segment)"
+            for await result in transcripts {
+                let text = String(result.text.characters)
+
+                    transcript += transcript.isEmpty
+                        ? text
+                        : " \(text)"
             }
 
             session.stop()
