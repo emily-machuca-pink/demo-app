@@ -5,6 +5,26 @@
 import Foundation
 import Speech
 
+enum SpeechProcessorFactory {
+
+    static func make(
+        locale: Locale,
+        configuration: SpeechProcessorConfiguration
+    ) async throws -> any SpeechOutputProcessing {
+
+        if #available(iOS 26, *) {
+
+            return try await SpeechAnalyzerOutputProcessor.create(
+                locale: locale,
+                configuration: configuration
+            )
+
+        } else {
+            throw SpeechProcessorError.unsupportedRecognizer
+        }
+    }
+
+}
 /// A collection of errors related to the speech session lifecycle.
 enum SpeechSessionError: LocalizedError {
     /// The session is already capturing and transcribing.
@@ -18,6 +38,20 @@ enum SpeechSessionError: LocalizedError {
             "The speech session is already running."
         }
     }
+}
+
+enum SpeechAuthorization {
+
+    static func requestAccess() async -> Bool {
+        let status = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status)
+            }
+        }
+
+        return status == .authorized
+    }
+
 }
 
 /// A high-level facade over the speech transcription pipeline.
@@ -49,8 +83,8 @@ final class SpeechSession {
     private var isPreparing = false
     private var isStarting = false
     private let locale: Locale
-    private var preparedProcessor: SpeechOutputProcessor?
-    private var processor: SpeechOutputProcessor?
+    private var preparedProcessor: (any SpeechOutputProcessing)?
+    private var processor: (any SpeechOutputProcessing)?
     private let processorConfiguration: SpeechProcessorConfiguration
     private let source: any AudioBufferSource
 
@@ -103,7 +137,7 @@ final class SpeechSession {
         defer { isPreparing = false }
 
         do {
-            preparedProcessor = try await SpeechOutputProcessor.create(
+            preparedProcessor = try await SpeechProcessorFactory.make(
                 locale: locale,
                 configuration: processorConfiguration
             )
@@ -135,7 +169,7 @@ final class SpeechSession {
     /// - Throws: `SpeechSessionError.alreadyRunning` if the session is active,
     ///           `AudioDeviceError.notAuthorized` or `SpeechProcessorError.notAuthorized`
     ///           when access is denied, or any error from building the pipeline.
-    func start() async throws -> AsyncStream<SpeechTranscriber.Result> {
+    func start() async throws -> AsyncStream<SpeechTranscriptResult> {
         guard !isStarting, processor == nil, state.canTransition(to: .running) else {
             throw SpeechSessionError.alreadyRunning
         }
@@ -147,7 +181,7 @@ final class SpeechSession {
             throw AudioDeviceError.notAuthorized
         }
 
-        guard await SpeechOutputProcessor.requestAccess() else {
+        guard await SpeechAuthorization.requestAccess() else {
             throw SpeechProcessorError.notAuthorized
         }
 
@@ -192,13 +226,13 @@ final class SpeechSession {
     
     // MARK: - Private methods
     
-    private func makeProcessor() async throws -> SpeechOutputProcessor {
+    private func makeProcessor() async throws -> any SpeechOutputProcessing {
         if let preparedProcessor {
             self.preparedProcessor = nil
             return preparedProcessor
         }
         
-        return try await SpeechOutputProcessor.create(
+        return try await SpeechProcessorFactory.make(
             locale: locale,
             configuration: processorConfiguration
         )

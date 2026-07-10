@@ -4,7 +4,6 @@
 
 import Combine
 import Foundation
-import Speech
 
 @MainActor
 final class SpeechViewModel: ObservableObject {
@@ -59,7 +58,7 @@ final class SpeechViewModel: ObservableObject {
 
             transcriptTask = Task { [weak self] in
                 for await result in transcripts {
-                    let text = String(result.text.characters)
+                    let text = result.text
                     guard let self, !Task.isCancelled else { return }
                     self.transcript += self.transcript.isEmpty ? text : " \(text)"
                 }

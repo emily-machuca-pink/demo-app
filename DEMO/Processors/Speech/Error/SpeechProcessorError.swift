@@ -19,6 +19,8 @@ enum SpeechProcessorError: LocalizedError {
     /// An `AVAudioConverter` could not be created between the microphone
     /// format and the analyzer's expected format.
     case converterUnavailable
+    
+    case unsupportedRecognizer
 
     /// The app is not authorized to use speech recognition.
     ///
@@ -35,6 +37,9 @@ enum SpeechProcessorError: LocalizedError {
 
         case .converterUnavailable:
             "The audio converter could not be created."
+            
+        case .unsupportedRecognizer:
+            "Unsupported Recognizer"
 
         case .notAuthorized:
             "This app doesn't have permission to use speech recognition."

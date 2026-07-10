@@ -6,7 +6,6 @@ import Combine
 import Foundation
 import PhotosUI
 import SwiftUI
-import Speech
 
 @MainActor
 final class VideoTranscriptionViewModel: ObservableObject {
@@ -91,7 +90,7 @@ final class VideoTranscriptionViewModel: ObservableObject {
             state = .transcribing
 
             for await result in transcripts {
-                let text = String(result.text.characters)
+                let text = result.text
 
                     transcript += transcript.isEmpty
                         ? text

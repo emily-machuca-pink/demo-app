@@ -6,13 +6,14 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// An audio output processor that transcribes captured speech on device.
+/// An audio output processor that transcribes captured speech using`SpeechAnalyzer`..
 ///
-/// `SpeechOutputProcessor` receives microphone buffers from an `AudioDevice`,
-/// converts them to the analyzer's expected format, and feeds them to a
-/// `SpeechAnalyzer` configured with a `SpeechTranscriber` module. Transcribed
-/// text segments are exposed as an `AsyncStream<String>`.
-final class SpeechOutputProcessor {
+/// `SpeechAnalyzerOutputProcessor` receives microphone buffers from an
+/// `AudioBufferSource`, converts them to the analyzer's expected format, and feeds them to a
+/// `SpeechAnalyzer` configured with a `SpeechTranscriber` module. Transcription results are exposed as an
+/// `AsyncStream<SpeechTranscriptResult>`, allowing the rest of the app to
+/// consume a framework-independent result type.
+final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
     // MARK: - Private Properties
 
     private var analysisTask: Task<Void, Never>?
@@ -24,7 +25,7 @@ final class SpeechOutputProcessor {
     private let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
     private let inputSequence: AsyncStream<AnalyzerInput>
     private var transcriptionTask: Task<Void, Never>?
-    private var transcriptStream: AsyncStream<SpeechTranscriber.Result>?
+    private var transcriptStream: AsyncStream<SpeechTranscriptResult>?
     // MARK: - Properties
 
     /// The speech analyzer that drives the transcription session.
@@ -44,13 +45,6 @@ final class SpeechOutputProcessor {
 
     /// The transcriber module that produces text results.
     let transcriber: SpeechTranscriber
-
-    // MARK: - Static Computed Properties
-
-    /// The current authorization status for speech recognition permissions.
-    static var authorizationStatus: SFSpeechRecognizerAuthorizationStatus {
-        SFSpeechRecognizer.authorizationStatus()
-    }
 
     // MARK: - Initializer
 
@@ -95,13 +89,13 @@ final class SpeechOutputProcessor {
     /// - Parameters:
     ///   - locale: The locale used for transcription. Defaults to `es-MX`.
     ///   - configuration: The VAD thresholds. Defaults to `SpeechProcessorConfiguration()`.
-    /// - Returns: A ready-to-use `SpeechOutputProcessor`.
+    /// - Returns: A fully configured `SpeechAnalyzerOutputProcessor`.
     /// - Throws: A `SpeechProcessorError` if no compatible audio format is found,
     ///           or any underlying error from the asset installation request.
     static func create(
-        locale: Locale = Locale(identifier: "es-US"),
+        locale: Locale = Locale(identifier: "es-MX"),
         configuration: SpeechProcessorConfiguration = SpeechProcessorConfiguration()
-    ) async throws -> SpeechOutputProcessor {
+    ) async throws -> SpeechAnalyzerOutputProcessor {
         let transcriber = SpeechTranscriber(
             locale: locale,
             transcriptionOptions: [],
@@ -123,7 +117,7 @@ final class SpeechOutputProcessor {
             throw SpeechProcessorError.audioFormatUnavailable
         }
 
-        return SpeechOutputProcessor(
+        return SpeechAnalyzerOutputProcessor(
             locale: locale,
             transcriber: transcriber,
             analyzer: analyzer,
@@ -132,23 +126,7 @@ final class SpeechOutputProcessor {
         )
     }
 
-    // MARK: - Static methods
-
-    /// Requests speech recognition permission from the user.
-    ///
-    /// Presents the system authorization dialog if the status is `.notDetermined`.
-    ///
-    /// - Returns: `true` if access is granted; otherwise, `false`.
-    @discardableResult
-    static func requestAccess() async -> Bool {
-        let status = await withCheckedContinuation { continuation in
-            SFSpeechRecognizer.requestAuthorization { status in
-                continuation.resume(returning: status)
-            }
-        }
-
-        return status == .authorized
-    }
+    
 
     // MARK: - Instance methods
 
@@ -176,17 +154,18 @@ final class SpeechOutputProcessor {
         }
     }
 
-    /// The stream of transcribed text segments.
+    /// The stream of transcription results.
     ///
-    /// Iterate this stream to receive text as the transcriber produces results.
-    /// The stream finishes when the transcription session ends.
+    ///Iterating over this stream produces framework-independent
+    /// `SpeechTranscriptResult` values generated from the underlying
+    /// `SpeechTranscriber` results.
     ///
     /// The underlying `transcriber.results` sequence supports a single iterator,
     /// so the stream and its consuming task are created once and cached; repeated
     /// calls return the same stream instead of starting a second iteration.
     ///
-    /// - Returns: An `AsyncStream` of transcribed text segments.
-    func transcripts() -> AsyncStream<SpeechTranscriber.Result> {
+    /// - Returns: An `AsyncStream` of `SpeechTranscriptResult`.
+    func transcripts() -> AsyncStream<SpeechTranscriptResult> {
         if let transcriptStream {
             return transcriptStream
         }
@@ -196,7 +175,14 @@ final class SpeechOutputProcessor {
                 do {
                     for try await result in self.transcriber.results {
                         if result.isFinal {
-                            continuation.yield(result)
+                            let transcript = SpeechTranscriptResult(
+                                text: String(result.text.characters),
+                                isFinal: result.isFinal,
+                                alternatives: result.alternatives.map {
+                                    String($0.characters)
+                                }
+                            )
+                            continuation.yield(transcript)
                         } else {
                             print("Transcript:", result.text)
                         }
@@ -272,7 +258,7 @@ final class SpeechOutputProcessor {
     }
 }
 
-extension SpeechOutputProcessor: AudioOutputProcessor {
+extension SpeechAnalyzerOutputProcessor{
     // MARK: - AudioOutputProcessor
 
     func finishProcessing() {
@@ -294,7 +280,7 @@ extension SpeechOutputProcessor: AudioOutputProcessor {
         processedBufferCount += 1
 
         if processedBufferCount % 100 == 1 {
-            print("SpeechOutputProcessor: buffer #\(processedBufferCount), RMS:", energyDetector.rmsEnergy(for: buffer))
+            print("SpeechAnalyzerOutputProcessor: buffer #\(processedBufferCount), RMS:", energyDetector.rmsEnergy(for: buffer))
         }
 
         if self.configuration.isVoiceActivityFilteringEnabled {

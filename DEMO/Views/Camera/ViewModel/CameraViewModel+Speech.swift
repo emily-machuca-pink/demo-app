@@ -3,7 +3,6 @@
 //
 
 import Foundation
-import Speech
 
 extension CameraViewModel {
     // MARK: - Speech
@@ -35,7 +34,7 @@ extension CameraViewModel {
             transcriptTask = Task { [weak self] in
                 for await result in transcripts {
                     guard let self, !Task.isCancelled else { return }
-                    let text = String(result.text.characters)
+                    let text = result.text
                     self.transcript += self.transcript.isEmpty ? text : " \(text)"
                 }
             }
