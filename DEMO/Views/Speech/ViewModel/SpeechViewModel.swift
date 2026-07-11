@@ -44,7 +44,7 @@ final class SpeechViewModel: ObservableObject {
 
     /// Starts capturing and transcribing the microphone.
     ///
-    /// Segments are accumulated into the published `transcript`. When the
+    /// Transcript snapshots are assigned into the published `transcript`. When the
     /// stream finishes on its own (for example, after an analysis error),
     /// `isRecording` returns to `false` automatically.
     func start() async {
@@ -58,9 +58,8 @@ final class SpeechViewModel: ObservableObject {
 
             transcriptTask = Task { [weak self] in
                 for await result in transcripts {
-                    let text = result.text
                     guard let self, !Task.isCancelled else { return }
-                    self.transcript += self.transcript.isEmpty ? text : " \(text)"
+                    self.transcript = result.text
                 }
 
                 self?.isRecording = false

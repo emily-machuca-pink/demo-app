@@ -90,11 +90,7 @@ final class VideoTranscriptionViewModel: ObservableObject {
             state = .transcribing
 
             for await result in transcripts {
-                let text = result.text
-
-                    transcript = transcript.isEmpty
-                        ? text
-                        : " \(text)"
+                transcript = result.text
             }
 
             session.stop()

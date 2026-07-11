@@ -21,7 +21,7 @@ extension CameraViewModel {
 
     /// Starts live transcription for the current recording.
     ///
-    /// Starts the speech session and accumulates its transcribed segments
+    /// Starts the speech session and assigns transcript snapshots
     /// into the published `transcript`.
     ///
     /// Transcription is best-effort: if access is denied or the pipeline
@@ -34,8 +34,7 @@ extension CameraViewModel {
             transcriptTask = Task { [weak self] in
                 for await result in transcripts {
                     guard let self, !Task.isCancelled else { return }
-                    let text = result.text
-                    self.transcript += self.transcript.isEmpty ? text : " \(text)"
+                    self.transcript = result.text
                 }
             }
         } catch {

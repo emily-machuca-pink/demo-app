@@ -81,8 +81,8 @@ enum SpeechRecognitionEngine: String, CaseIterable, Sendable {
 /// ```swift
 /// let session = SpeechSession(source: videoDevice)
 ///
-/// for await segment in try await session.start() {
-///     transcript += segment
+/// for await result in try await session.start() {
+///     transcript = result.text
 /// }
 ///
 /// session.stop()
@@ -178,9 +178,9 @@ final class SpeechSession {
     ///
     /// Requests microphone and speech-recognition access, builds the
     /// transcription pipeline, and starts capture. The returned stream yields
-    /// transcribed text segments and finishes when the session ends.
+    /// the complete transcript recognized so far and finishes when the session ends.
     ///
-    /// - Returns: An `AsyncStream` of transcribed text segments.
+    /// - Returns: An `AsyncStream` of transcript snapshots.
     /// - Throws: `SpeechSessionError.alreadyRunning` if the session is active,
     ///           `AudioDeviceError.notAuthorized` or `SpeechProcessorError.notAuthorized`
     ///           when access is denied, or any error from building the pipeline.

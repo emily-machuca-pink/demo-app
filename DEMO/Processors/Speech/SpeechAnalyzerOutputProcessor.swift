@@ -24,6 +24,7 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
     private var processedBufferCount = 0
     private let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
     private let inputSequence: AsyncStream<AnalyzerInput>
+    private var accumulatedTranscript = ""
     private var transcriptionTask: Task<Void, Never>?
     private var transcriptStream: AsyncStream<SpeechTranscriptResult>?
     // MARK: - Properties
@@ -175,8 +176,13 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
                 do {
                     for try await result in self.transcriber.results {
                         if result.isFinal {
+                            let text = String(result.text.characters)
+                            self.accumulatedTranscript = self.accumulatedTranscript.isEmpty
+                                ? text
+                                : "\(self.accumulatedTranscript) \(text)"
+
                             let transcript = SpeechTranscriptResult(
-                                text: String(result.text.characters),
+                                text: self.accumulatedTranscript,
                                 isFinal: result.isFinal,
                                 alternatives: result.alternatives.map {
                                     String($0.characters)
@@ -258,7 +264,7 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
     }
 }
 
-extension SpeechAnalyzerOutputProcessor{
+extension SpeechAnalyzerOutputProcessor {
     // MARK: - AudioOutputProcessor
 
     func finishProcessing() {
