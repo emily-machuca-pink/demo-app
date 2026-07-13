@@ -39,6 +39,14 @@ final class VideoTranscriptionViewModel: ObservableObject {
     /// The accumulated transcription text.
     @Published private(set) var transcript = ""
 
+    /// Time-aligned segments backing `transcript`, in chronological order.
+    ///
+    /// Engine-independent: available the same way whether the active
+    /// `SpeechSession` is using `SpeechAnalyzer` or `SFSpeechRecognizer`.
+    /// This is what a captions/SRT exporter or a checklist matcher should
+    /// read from instead of re-deriving timing from `transcript`.
+    @Published private(set) var segments: [SpeechTranscriptSegment] = []
+
     // MARK: - Initializer
 
     /// Creates a new video transcription view model.
@@ -83,6 +91,7 @@ final class VideoTranscriptionViewModel: ObservableObject {
         self.session = session
 
         transcript = ""
+        segments = []
 
         do {
             let transcripts = try await session.start()
@@ -91,6 +100,7 @@ final class VideoTranscriptionViewModel: ObservableObject {
 
             for await result in transcripts {
                 transcript = result.text
+                segments = result.segments
             }
 
             session.stop()

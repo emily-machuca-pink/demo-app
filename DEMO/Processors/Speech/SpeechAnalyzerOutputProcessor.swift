@@ -3,6 +3,7 @@
 //
 
 import AVFoundation
+import CoreMedia
 import Foundation
 import Speech
 
@@ -25,6 +26,7 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
     private let inputContinuation: AsyncStream<AnalyzerInput>.Continuation
     private let inputSequence: AsyncStream<AnalyzerInput>
     private var accumulatedTranscript = ""
+    private var accumulatedSegments: [SpeechTranscriptSegment] = []
     private var transcriptionTask: Task<Void, Never>?
     private var transcriptStream: AsyncStream<SpeechTranscriptResult>?
     // MARK: - Properties
@@ -101,7 +103,7 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
             locale: locale,
             transcriptionOptions: [],
             reportingOptions: [.volatileResults, .fastResults],
-            attributeOptions: []
+            attributeOptions: [.audioTimeRange]
         )
 
         if let request = try await AssetInventory.assetInstallationRequest(
@@ -126,8 +128,6 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
             configuration: configuration
         )
     }
-
-    
 
     // MARK: - Instance methods
 
@@ -180,17 +180,35 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
                             self.accumulatedTranscript = self.accumulatedTranscript.isEmpty
                                 ? text
                                 : "\(self.accumulatedTranscript) \(text)"
+                            self.accumulatedSegments.append(
+                                contentsOf: Self.segments(from: result.text)
+                            )
 
                             let transcript = SpeechTranscriptResult(
                                 text: self.accumulatedTranscript,
                                 isFinal: result.isFinal,
                                 alternatives: result.alternatives.map {
                                     String($0.characters)
-                                }
+                                },
+                                segments: self.accumulatedSegments
                             )
                             continuation.yield(transcript)
                         } else {
-                            print("Transcript:", result.text)
+                            let partialText = String(result.text.characters)
+                            let visibleTranscript = accumulatedTranscript.isEmpty ? partialText : "\(accumulatedTranscript) \(partialText)"
+                            
+                            let visibleSegments = accumulatedSegments + Self.segments(from: result.text)
+
+                            continuation.yield(
+                                SpeechTranscriptResult(
+                                    text: visibleTranscript,
+                                    isFinal: false,
+                                    alternatives: result.alternatives.map {
+                                        String($0.characters)
+                                    },
+                                    segments: visibleSegments
+                                )
+                            )
                         }
                     }
                 } catch {
@@ -261,6 +279,44 @@ final class SpeechAnalyzerOutputProcessor: SpeechOutputProcessing {
         for buffer in buffers where buffer.frameLength > 0 {
             inputContinuation.yield(AnalyzerInput(buffer: buffer))
         }
+    }
+
+    /// Maps the `audioTimeRange`-attributed runs of a `SpeechTranscriber`
+    /// result to the engine-independent `SpeechTranscriptSegment` shape.
+    ///
+    /// Requires the transcriber to have been created with
+    /// `attributeOptions: [.audioTimeRange]` (see `create(locale:configuration:)`);
+    /// without it every run's `audioTimeRange` is `nil` and this returns an
+    /// empty array. Whitespace-only runs (the spaces AttributedString inserts
+    /// between words) are skipped since they carry no meaningful content.
+    ///
+    /// `SpeechTranscriber` doesn't currently expose a per-run confidence
+    /// value, so `confidence` is always `nil` here — consistent with how
+    /// `SFSpeechRecognizerOutputProcessor` reports `nil` for anything it
+    /// isn't actually measuring.
+    private static func segments(from attributedText: AttributedString) -> [SpeechTranscriptSegment] {
+        var segments: [SpeechTranscriptSegment] = []
+
+        for run in attributedText.runs {
+            let text = String(attributedText[run.range].characters)
+
+            guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false,
+                  let timeRange = run.audioTimeRange
+            else { continue }
+
+            segments.append(
+                SpeechTranscriptSegment(
+                    text: text,
+                    timeRange: SpeechTimeRange(
+                        start: timeRange.start.seconds,
+                        duration: timeRange.duration.seconds
+                    ),
+                    confidence: nil
+                )
+            )
+        }
+
+        return segments
     }
 }
 

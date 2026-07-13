@@ -19,6 +19,8 @@ final class SpeechViewModel: ObservableObject {
 
     /// The accumulated transcription text.
     @Published private(set) var transcript = ""
+    
+    @Published private(set) var segments: [SpeechTranscriptSegment] = []
 
     // MARK: - Initializer
 
@@ -55,11 +57,13 @@ final class SpeechViewModel: ObservableObject {
 
             isRecording = true
             transcript = ""
+            segments = []
 
             transcriptTask = Task { [weak self] in
                 for await result in transcripts {
                     guard let self, !Task.isCancelled else { return }
                     self.transcript = result.text
+                    self.segments = result.segments
                 }
 
                 self?.isRecording = false

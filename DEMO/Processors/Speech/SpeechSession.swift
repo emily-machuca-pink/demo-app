@@ -129,7 +129,7 @@ final class SpeechSession {
         engine: SpeechRecognitionEngine = .speechAnalyzer,
         processorConfiguration: SpeechProcessorConfiguration = SpeechProcessorConfiguration()
     ) {
-        self.engine = .speechRecognizer
+        self.engine = engine
         self.locale = locale
         self.processorConfiguration = processorConfiguration
         self.source = source

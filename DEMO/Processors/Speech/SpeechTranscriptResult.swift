@@ -12,4 +12,5 @@ struct SpeechTranscriptResult: Sendable {
 
     let alternatives: [String]
 
+    let segments: [SpeechTranscriptSegment]
 }

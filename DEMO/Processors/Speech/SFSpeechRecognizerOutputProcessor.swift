@@ -94,10 +94,9 @@ final class SFSpeechRecognizerOutputProcessor: SpeechOutputProcessing {
                     result.transcriptions
                         .dropFirst()
                         .map(\.formattedString)
-                )
+                ),
+                segments: Self.segments(from: result)
             )
-            
-            print("RESULT:", result.transcriptions.dropFirst().map(\.formattedString))
 
             self.continuation?.yield(transcript)
 
@@ -151,5 +150,25 @@ final class SFSpeechRecognizerOutputProcessor: SpeechOutputProcessing {
     private func cleanup() {
         recognitionTask = nil
         continuation = nil
+    }
+
+    /// Maps `SFTranscriptionSegment`s to the engine-independent
+    /// `SpeechTranscriptSegment` shape.
+    ///
+    /// `SFSpeechRecognizer` reports `timestamp`/`duration` for every result,
+    /// but `confidence` is only meaningful once `result.isFinal` is `true`
+    /// (it reads `0` on interim results), so it's surfaced as `nil` until then
+    /// to avoid consumers mistaking "not yet known" for "zero confidence".
+    private static func segments(from result: SFSpeechRecognitionResult) -> [SpeechTranscriptSegment] {
+        result.bestTranscription.segments.map { segment in
+            SpeechTranscriptSegment(
+                text: segment.substring,
+                timeRange: SpeechTimeRange(
+                    start: segment.timestamp,
+                    duration: segment.duration
+                ),
+                confidence: result.isFinal ? Double(segment.confidence) : nil
+            )
+        }
     }
 }

@@ -76,6 +76,8 @@ final class CameraViewModel: ObservableObject {
     /// Reset when a new recording starts. Empty while no speech has been
     /// transcribed or when transcription is unavailable.
     @Published var transcript = ""
+    
+    @Published var segments: [SpeechTranscriptSegment] = []
 
     // MARK: - Computed Properties
 
