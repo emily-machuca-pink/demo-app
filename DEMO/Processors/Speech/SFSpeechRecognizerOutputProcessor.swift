@@ -7,12 +7,17 @@ final class SFSpeechRecognizerOutputProcessor: SpeechOutputProcessing {
     // MARK: - Private Properties
 
     private let recognizer: SFSpeechRecognizer
-    private let request: SFSpeechAudioBufferRecognitionRequest
+    private let stateActor = SpeechRecognitionStateActor()
 
+    private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
 
     private var transcriptStream: AsyncStream<SpeechTranscriptResult>?
-    private var continuation: AsyncStream<SpeechTranscriptResult>.Continuation?
+    private var transcriptContinuation: AsyncStream<SpeechTranscriptResult>.Continuation?
+
+    private var bufferStream: AsyncStream<AVAudioPCMBuffer>?
+    private var bufferContinuation: AsyncStream<AVAudioPCMBuffer>.Continuation?
+    private let maxChunkDuration: TimeInterval = 50.0
 
     // MARK: - Properties
 
@@ -24,12 +29,10 @@ final class SFSpeechRecognizerOutputProcessor: SpeechOutputProcessing {
 
     private init(
         locale: Locale,
-        recognizer: SFSpeechRecognizer,
-        request: SFSpeechAudioBufferRecognitionRequest
+        recognizer: SFSpeechRecognizer
     ) {
         self.locale = locale
         self.recognizer = recognizer
-        self.request = request
     }
 
     // MARK: - Factory
@@ -39,87 +42,66 @@ final class SFSpeechRecognizerOutputProcessor: SpeechOutputProcessing {
     ) throws -> SFSpeechRecognizerOutputProcessor {
 
         guard let recognizer = SFSpeechRecognizer(locale: locale) else {
-            throw SpeechProcessorError.unsupportedRecognizer
+            throw NSError(domain: "SpeechProcessorError", code: 0)
         }
-
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
 
         return SFSpeechRecognizerOutputProcessor(
             locale: locale,
-            recognizer: recognizer,
-            request: request
+            recognizer: recognizer
         )
     }
 
     // MARK: - SpeechOutputProcessing
 
     func startProcessing() {
-
-        guard state.canTransition(to: .running) else {
-            return
-        }
+        guard state.canTransition(to: .running) else { return }
 
         guard recognizer.isAvailable else {
             state = .failed
-            continuation?.finish()
+            transcriptContinuation?.finish()
             return
         }
 
         state = .running
 
-        recognitionTask = recognizer.recognitionTask(
-            with: request
-        ) { [weak self] result, error in
+        var bContinuation: AsyncStream<AVAudioPCMBuffer>.Continuation!
+        let bStream = AsyncStream<AVAudioPCMBuffer> { cont in
+            bContinuation = cont
+        }
+        self.bufferStream = bStream
+        self.bufferContinuation = bContinuation
 
-            guard let self else { return }
+        Task {
+            do {
+                try await processBuffers(from: bStream)
 
-            if let error {
-                print("Speech recognition error:", error)
+                let currentChunkDuration = await stateActor.getCurrentChunkDuration()
+                if currentChunkDuration > 0 {
+                    request?.endAudio()
+                    try await waitForChunkToFinish()
+                } else {
+                    request?.endAudio()
+                }
 
-                self.continuation?.finish()
-                self.cleanup()
+                completeProcessing(successfully: true)
 
-                return
-            }
-
-            guard let result else {
-                return
-            }
-
-            let transcript = SpeechTranscriptResult(
-                text: result.bestTranscription.formattedString,
-                isFinal: result.isFinal,
-                alternatives: Array(
-                    result.transcriptions
-                        .dropFirst()
-                        .map(\.formattedString)
-                ),
-                segments: Self.segments(from: result)
-            )
-
-            self.continuation?.yield(transcript)
-
-            if result.isFinal {
-                self.state = .finished
-                self.continuation?.finish()
-                self.cleanup()
+            } catch {
+                print("Speech recognition chunk processing error:", error)
+                completeProcessing(successfully: false)
             }
         }
     }
 
     func transcripts() -> AsyncStream<SpeechTranscriptResult> {
-
         if let transcriptStream {
             return transcriptStream
         }
 
         let stream = AsyncStream<SpeechTranscriptResult> { continuation in
-            self.continuation = continuation
+            self.transcriptContinuation = continuation
         }
 
         transcriptStream = stream
-
         return stream
     }
 
@@ -129,42 +111,155 @@ final class SFSpeechRecognizerOutputProcessor: SpeechOutputProcessing {
         _ buffer: AVAudioPCMBuffer,
         with configuration: AudioDeviceConfiguration
     ) {
-
-        guard state == .running else {
-            return
-        }
-        
-        request.append(buffer)
+        guard state == .running else { return }
+        bufferContinuation?.yield(buffer)
     }
 
     func finishProcessing() {
-
-        guard state.canTransition(to: .finished) else {
-            return
-        }
-        request.endAudio()
+        guard state.canTransition(to: .finished) else { return }
+        bufferContinuation?.finish()
     }
 
-    // MARK: - Private
+    // MARK: - Private (Chunking Logic)
+
+    private func processBuffers(from stream: AsyncStream<AVAudioPCMBuffer>) async throws {
+        try startNewRecognitionChunk()
+
+        for await buffer in stream {
+            guard state == .running else { break }
+
+            let duration = Double(buffer.frameLength) / buffer.format.sampleRate
+            let currentChunkDuration = await stateActor.getCurrentChunkDuration()
+
+            if currentChunkDuration + duration >= maxChunkDuration {
+                request?.endAudio()
+                try await waitForChunkToFinish()
+
+                await stateActor.resetCurrentChunkDuration()
+
+                try startNewRecognitionChunk()
+            }
+
+            request?.append(buffer)
+
+            await stateActor.incrementCurrentChunkDuration(by: duration)
+        }
+    }
+
+    private func startNewRecognitionChunk() throws {
+        let newRequest = SFSpeechAudioBufferRecognitionRequest()
+        newRequest.shouldReportPartialResults = true
+        self.request = newRequest
+
+        self.recognitionTask = recognizer.recognitionTask(with: newRequest) { [weak self] result, error in
+            self?.handleRecognition(result: result, error: error)
+        }
+    }
+
+    private func handleRecognition(result: SFSpeechRecognitionResult?, error: Error?) {
+        if let error = error {
+            let nsError = error as NSError
+            if nsError.domain == "kAFAssistantErrorDomain" && nsError.code == 1110 {
+                resumeChunk(with: nil)
+            } else {
+                resumeChunk(with: error)
+            }
+            return
+        }
+
+        guard let result = result else { return }
+
+        Task {
+            let (prefixText, prevSegments, offset) = await stateActor.getStateValues()
+
+            let currentText = result.bestTranscription.formattedString
+            
+            let combinedText = [prefixText, currentText]
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+
+            let adjustedSegments = Self.segments(from: result, offset: offset)
+            let combinedSegments = prevSegments + adjustedSegments
+
+            let transcript = SpeechTranscriptResult(
+                text: combinedText,
+                isFinal: false,
+                alternatives: Array(
+                    result.transcriptions
+                        .dropFirst()
+                        .map(\.formattedString)
+                ),
+                segments: combinedSegments
+            )
+
+            transcriptContinuation?.yield(transcript)
+
+            if result.isFinal {
+                await stateActor.savePreviousChunk(text: combinedText, segments: combinedSegments)
+                resumeChunk(with: nil)
+            }
+        }
+    }
+
+    // MARK: - Synchronización asíncrona
+
+    private func waitForChunkToFinish() async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            Task {
+                await stateActor.setChunkContinuation(continuation)
+            }
+        }
+    }
+
+    private func resumeChunk(with error: Error?) {
+        Task {
+            let cont = await stateActor.getAndClearChunkContinuation()
+
+            if let error = error {
+                cont?.resume(throwing: error)
+            } else {
+                cont?.resume()
+            }
+        }
+    }
+
+    // MARK: - Cleanup y Cierre Final
+
+    private func completeProcessing(successfully: Bool) {
+        Task {
+            let (finalText, finalSegments) = await stateActor.getFinalState()
+
+            let finalTranscript = SpeechTranscriptResult(
+                text: finalText,
+                isFinal: true,
+                alternatives: [],
+                segments: finalSegments
+            )
+
+            transcriptContinuation?.yield(finalTranscript)
+
+            state = successfully ? .finished : .failed
+            transcriptContinuation?.finish()
+            cleanup()
+        }
+    }
 
     private func cleanup() {
         recognitionTask = nil
-        continuation = nil
+        request = nil
+        bufferContinuation = nil
+        transcriptContinuation = nil
     }
 
-    /// Maps `SFTranscriptionSegment`s to the engine-independent
-    /// `SpeechTranscriptSegment` shape.
-    ///
-    /// `SFSpeechRecognizer` reports `timestamp`/`duration` for every result,
-    /// but `confidence` is only meaningful once `result.isFinal` is `true`
-    /// (it reads `0` on interim results), so it's surfaced as `nil` until then
-    /// to avoid consumers mistaking "not yet known" for "zero confidence".
-    private static func segments(from result: SFSpeechRecognitionResult) -> [SpeechTranscriptSegment] {
+    private static func segments(
+        from result: SFSpeechRecognitionResult,
+        offset: TimeInterval
+    ) -> [SpeechTranscriptSegment] {
         result.bestTranscription.segments.map { segment in
             SpeechTranscriptSegment(
                 text: segment.substring,
                 timeRange: SpeechTimeRange(
-                    start: segment.timestamp,
+                    start: segment.timestamp + offset,
                     duration: segment.duration
                 ),
                 confidence: result.isFinal ? Double(segment.confidence) : nil
