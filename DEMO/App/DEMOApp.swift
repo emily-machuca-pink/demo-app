@@ -13,7 +13,7 @@ struct DEMOApp: App {
             ContentView(
                 viewModel: CameraViewModel(),
                 speechViewModel: SpeechViewModel(),
-                videoTranscriptionViewModel: VideoTranscriptionViewModel()
+                videoTranscriptionViewModel: MediaTranscriptionViewModel()
             )
         }
     }

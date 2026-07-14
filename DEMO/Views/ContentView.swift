@@ -14,7 +14,7 @@ struct ContentView: View {
 
     private let viewModel: CameraViewModel
     private let speechViewModel: SpeechViewModel
-    private let videoTranscriptionViewModel: VideoTranscriptionViewModel
+    private let videoTranscriptionViewModel: MediaTranscriptionViewModel
 
     // MARK: - State Properties
 
@@ -46,7 +46,7 @@ struct ContentView: View {
                 Button {
                     isVideoTranscriptionPresented = true
                 } label: {
-                    Label("Transcribe Video", systemImage: "video.badge.waveform")
+                    Label("Transcribe From Audio or Video File", systemImage: "folder")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
@@ -60,7 +60,7 @@ struct ContentView: View {
                 SpeechView(viewModel: speechViewModel)
             }
             .sheet(isPresented: $isVideoTranscriptionPresented) {
-                VideoTranscriptionView(viewModel: videoTranscriptionViewModel)
+                MediaTranscriptionView(viewModel: videoTranscriptionViewModel)
             }
         }
     }
@@ -70,7 +70,7 @@ struct ContentView: View {
     init(
         viewModel: CameraViewModel,
         speechViewModel: SpeechViewModel,
-        videoTranscriptionViewModel: VideoTranscriptionViewModel
+        videoTranscriptionViewModel: MediaTranscriptionViewModel
     ) {
         self.viewModel = viewModel
         self.speechViewModel = speechViewModel

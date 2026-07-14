@@ -2,26 +2,27 @@
 // Copyright © 2026 Pink Tech. All rights reserved.
 //
 
-import PhotosUI
 import SwiftUI
+internal import UniformTypeIdentifiers
 
-/// Lets the user pick a video from the photo library and transcribes its audio.
-struct VideoTranscriptionView: View {
+struct MediaTranscriptionView: View {
     // MARK: - StateObject Properties
 
-    @StateObject private var viewModel: VideoTranscriptionViewModel
+    @StateObject private var viewModel: MediaTranscriptionViewModel
 
     // MARK: - State Properties
 
-    @State private var selectedVideo: PhotosPickerItem?
+    @State private var isImporterPresented = false
 
     // MARK: - Body
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                PhotosPicker(selection: $selectedVideo, matching: .videos) {
-                    Label("Choose Video", systemImage: "video.badge.plus")
+                Button {
+                    isImporterPresented = true
+                } label: {
+                    Label("Choose Audio or Video", systemImage: "folder.badge.plus")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
@@ -32,13 +33,23 @@ struct VideoTranscriptionView: View {
                 Spacer()
             }
             .padding()
-            .navigationTitle("Video Transcription")
+            .navigationTitle("Media Transcription")
             .toolbarTitleDisplayMode(.inline)
-            .onChange(of: selectedVideo) {
-                guard let selectedVideo else { return }
+            .fileImporter(
+                isPresented: $isImporterPresented,
+                allowedContentTypes: [.movie, .audio],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case .success(let urls):
+                    guard let url = urls.first else { return }
 
-                Task {
-                    await viewModel.transcribe(item: selectedVideo)
+                    Task {
+                        await viewModel.transcribe(url: url)
+                    }
+
+                case .failure(let error):
+                    print(error)
                 }
             }
             .onDisappear {
@@ -53,11 +64,11 @@ struct VideoTranscriptionView: View {
     private var content: some View {
         switch viewModel.state {
         case .idle:
-            Text("Pick a video to transcribe its audio.")
+            Text("Pick an audio or video file to transcribe.")
                 .foregroundStyle(.secondary)
 
         case .loading:
-            ProgressView("Importing video…")
+            ProgressView("Importing file…")
 
         case .transcribing, .finished:
             transcriptSection
@@ -71,7 +82,8 @@ struct VideoTranscriptionView: View {
 
     @ViewBuilder
     private var transcriptSection: some View {
-        if viewModel.state == .transcribing, viewModel.transcript.isEmpty {
+        if viewModel.state == .transcribing,
+           viewModel.transcript.isEmpty {
             ProgressView("Transcribing…")
         }
 
@@ -99,10 +111,7 @@ struct VideoTranscriptionView: View {
 
     // MARK: - Initializer
 
-    /// Creates a new video transcription view.
-    ///
-    /// - Parameter viewModel: The view model driving the screen.
-    init(viewModel: VideoTranscriptionViewModel) {
+    init(viewModel: MediaTranscriptionViewModel) {
         _viewModel = StateObject(wrappedValue: viewModel)
     }
 }
