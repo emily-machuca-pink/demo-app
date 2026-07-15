@@ -47,6 +47,8 @@ final class CameraViewModel: ObservableObject {
     /// switching. The device encapsulates all camera-related functionality and
     /// provides a high-level interface for camera operations.
     let videoDevice: VideoDevice
+    
+    private let speechServices: SpeechServices
 
     // MARK: - Published Properties
 
@@ -101,9 +103,11 @@ final class CameraViewModel: ObservableObject {
     /// such as a SwiftUI view's initializer; it only assigns stored properties.
     nonisolated init(
         videoDevice: VideoDevice = VideoDevice(),
+        speechServices: SpeechServices = SpeechServices(),
         speechSession: SpeechSession? = nil
     ) {
-        self.speechSession = speechSession ?? SpeechSession(source: videoDevice)
+        self.speechSession = speechSession ?? SpeechSession(source: videoDevice, broadcaster: speechServices.broadcaster)
+        self.speechServices = speechServices
         self.videoDevice = videoDevice
     }
 

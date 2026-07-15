@@ -7,13 +7,13 @@ import SwiftUI
 @main
 struct DEMOApp: App {
     // MARK: - Body
-
+    private let speechServices = SpeechServices()
     var body: some Scene {
         WindowGroup {
             ContentView(
                 viewModel: CameraViewModel(),
-                speechViewModel: SpeechViewModel(),
-                videoTranscriptionViewModel: MediaTranscriptionViewModel()
+                speechViewModel: SpeechViewModel(speechServices: speechServices),
+                videoTranscriptionViewModel: MediaTranscriptionViewModel(speechServices: speechServices)
             )
         }
     }

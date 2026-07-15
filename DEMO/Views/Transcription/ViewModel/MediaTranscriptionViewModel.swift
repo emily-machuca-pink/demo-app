@@ -20,6 +20,7 @@ final class MediaTranscriptionViewModel: ObservableObject {
     // MARK: - Private Properties
 
     private var session: SpeechSession?
+    private let speechServices: SpeechServices
 
     // MARK: - Published Properties
 
@@ -31,7 +32,9 @@ final class MediaTranscriptionViewModel: ObservableObject {
 
     // MARK: - Initializer
 
-    nonisolated init() {}
+    nonisolated init(speechServices: SpeechServices) {
+        self.speechServices = speechServices
+    }
 
     // MARK: - Instance methods
 
@@ -53,7 +56,7 @@ final class MediaTranscriptionViewModel: ObservableObject {
                 try? FileManager.default.removeItem(at: localURL)
             }
             
-            let session = SpeechSession(source: MediaFileAudioSource(url: localURL))
+            let session = SpeechSession(source: MediaFileAudioSource(url: localURL), broadcaster: speechServices.broadcaster)
             self.session = session
 
             let transcripts = await session.transcripts()

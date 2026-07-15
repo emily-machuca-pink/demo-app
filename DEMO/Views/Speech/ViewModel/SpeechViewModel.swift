@@ -11,6 +11,7 @@ final class SpeechViewModel: ObservableObject {
 
     private let session: SpeechSession
     private var transcriptTask: Task<Void, Never>?
+    private let speechServices: SpeechServices
 
     // MARK: - Published Properties
 
@@ -31,8 +32,13 @@ final class SpeechViewModel: ObservableObject {
     ///
     /// - Parameter session: The speech session. Defaults to a standalone
     ///   session backed by the device microphone (`AudioDevice`).
-    nonisolated init(session: SpeechSession = SpeechSession()) {
-        self.session = session
+    nonisolated init(speechServices: SpeechServices, session: SpeechSession? = nil) {
+        self.speechServices = speechServices
+        if let session {
+            self.session = session
+        } else {
+            self.session = SpeechSession(broadcaster: speechServices.broadcaster)
+        }
     }
 
     // MARK: - Instance methods

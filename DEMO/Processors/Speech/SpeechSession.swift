@@ -99,7 +99,7 @@ final class SpeechSession {
     private let processorConfiguration: SpeechProcessorConfiguration
     private let source: any AudioBufferSource
     private let engine: SpeechRecognitionEngine
-    private let broadcaster = SpeechTranscriptBroadcaster()
+    private let broadcaster: SpeechTranscriptBroadcaster
     private var broadcastTask: Task<Void, Never>?
 
     // MARK: - Properties
@@ -129,12 +129,14 @@ final class SpeechSession {
         source: any AudioBufferSource = AudioDevice(),
         locale: Locale = Locale(identifier: "es-MX"),
         engine: SpeechRecognitionEngine = .speechAnalyzer,
-        processorConfiguration: SpeechProcessorConfiguration = SpeechProcessorConfiguration()
+        processorConfiguration: SpeechProcessorConfiguration = SpeechProcessorConfiguration(),
+        broadcaster: SpeechTranscriptBroadcaster
     ) {
         self.engine = engine
         self.locale = locale
         self.processorConfiguration = processorConfiguration
         self.source = source
+        self.broadcaster = broadcaster
     }
 
     // MARK: - Instance methods
