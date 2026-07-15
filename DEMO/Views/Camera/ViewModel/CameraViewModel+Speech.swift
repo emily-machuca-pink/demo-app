@@ -28,8 +28,10 @@ extension CameraViewModel {
     /// fails, the video recording continues without a transcript.
     func startSpeech() async {
         do {
-            let transcripts = try await speechSession.start()
+            let transcripts = await speechSession.transcripts()
 
+            try await speechSession.start()
+            
             transcript = ""
             segments = []
             transcriptTask = Task { [weak self] in

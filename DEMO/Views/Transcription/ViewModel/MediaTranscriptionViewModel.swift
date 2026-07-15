@@ -56,7 +56,9 @@ final class MediaTranscriptionViewModel: ObservableObject {
             let session = SpeechSession(source: MediaFileAudioSource(url: localURL))
             self.session = session
 
-            let transcripts = try await session.start()
+            let transcripts = await session.transcripts()
+            
+            try await session.start()
 
             state = .transcribing
 

@@ -99,6 +99,8 @@ final class SpeechSession {
     private let processorConfiguration: SpeechProcessorConfiguration
     private let source: any AudioBufferSource
     private let engine: SpeechRecognitionEngine
+    private let broadcaster = SpeechTranscriptBroadcaster()
+    private var broadcastTask: Task<Void, Never>?
 
     // MARK: - Properties
 
@@ -173,18 +175,18 @@ final class SpeechSession {
             print("SpeechSession: unable to configure audio session:", error)
         }
     }
+    
+    func transcripts() async -> AsyncStream<SpeechTranscriptResult> {
+        await broadcaster.subscribe()
+    }
 
-    /// Starts capturing and transcribing, returning the transcript stream.
+    /// Starts capturing and transcribing.
     ///
     /// Requests microphone and speech-recognition access, builds the
-    /// transcription pipeline, and starts capture. The returned stream yields
-    /// the complete transcript recognized so far and finishes when the session ends.
+    /// transcription pipeline and starts audio capture.
     ///
-    /// - Returns: An `AsyncStream` of transcript snapshots.
-    /// - Throws: `SpeechSessionError.alreadyRunning` if the session is active,
-    ///           `AudioDeviceError.notAuthorized` or `SpeechProcessorError.notAuthorized`
-    ///           when access is denied, or any error from building the pipeline.
-    func start() async throws -> AsyncStream<SpeechTranscriptResult> {
+    /// Consumers subscribe independently by calling `transcripts()`.
+    func start() async throws {
         guard !isStarting, processor == nil, state.canTransition(to: .running) else {
             throw SpeechSessionError.alreadyRunning
         }
@@ -202,19 +204,28 @@ final class SpeechSession {
 
         do {
             let processor = try await makeProcessor()
+            let processorTranscripts = processor.transcripts()
+            broadcastTask?.cancel()
+            let broadcaster = self.broadcaster
 
-            let transcripts = processor.transcripts()
+            broadcastTask = Task {
+                defer {
+                    Task { await broadcaster.finish()
+                }
+                                }
+                for await transcript in processorTranscripts {
+                     await broadcaster.publish(transcript)
+                }
 
+                await broadcaster.finish()
+            }
+            
             source.add(processor)
             processor.startProcessing()
             try source.startAudioCapture()
 
             self.processor = processor
             state = .running
-
-            print("SpeechSession:", transcripts)
-
-            return transcripts
         } catch {
             state = .failed
             throw error
@@ -232,6 +243,9 @@ final class SpeechSession {
         source.endAudioCapture()
         source.remove(processor)
 
+        broadcastTask?.cancel()
+        broadcastTask = nil
+        
         self.processor = nil
 
         if state.canTransition(to: .finished) {
