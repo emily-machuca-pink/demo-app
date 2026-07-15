@@ -48,7 +48,7 @@ final class CameraViewModel: ObservableObject {
     /// provides a high-level interface for camera operations.
     let videoDevice: VideoDevice
     
-    private let speechServices: SpeechServices
+    private(set) var speechServices: SpeechServices
 
     // MARK: - Published Properties
 

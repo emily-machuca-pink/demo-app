@@ -28,7 +28,7 @@ extension CameraViewModel {
     /// fails, the video recording continues without a transcript.
     func startSpeech() async {
         do {
-            let transcripts = await speechSession.transcripts()
+            let transcripts = await speechServices.broadcaster.subscribe()
 
             try await speechSession.start()
             

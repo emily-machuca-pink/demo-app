@@ -45,13 +45,13 @@ final class MediaTranscriptionViewModel: ObservableObject {
     /// Transcribes the audio track of the media file at the given URL.
     func transcribe(url: URL) async {
         state = .loading
-
+        
         transcript = ""
         segments = []
-
+        
         do {
             let localURL = try makeLocalCopy(of: url)
-
+            
             defer {
                 try? FileManager.default.removeItem(at: localURL)
             }
@@ -59,7 +59,7 @@ final class MediaTranscriptionViewModel: ObservableObject {
             let session = SpeechSession(source: MediaFileAudioSource(url: localURL), broadcaster: speechServices.broadcaster)
             self.session = session
 
-            let transcripts = await session.transcripts()
+            let transcripts = await speechServices.broadcaster.subscribe()
             
             try await session.start()
 

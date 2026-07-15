@@ -178,9 +178,7 @@ final class SpeechSession {
         }
     }
     
-    func transcripts() async -> AsyncStream<SpeechTranscriptResult> {
-        await broadcaster.subscribe()
-    }
+    
 
     /// Starts capturing and transcribing.
     ///

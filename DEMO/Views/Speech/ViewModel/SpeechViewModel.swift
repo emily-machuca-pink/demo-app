@@ -59,7 +59,7 @@ final class SpeechViewModel: ObservableObject {
         guard !isRecording else { return }
 
         do {
-            let transcripts = await session.transcripts()
+            let transcripts = await speechServices.broadcaster.subscribe()
             try await session.start()
 
             isRecording = true
