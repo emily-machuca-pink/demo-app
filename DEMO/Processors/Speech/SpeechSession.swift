@@ -209,15 +209,9 @@ final class SpeechSession {
             let broadcaster = self.broadcaster
 
             broadcastTask = Task {
-                defer {
-                    Task { await broadcaster.finish()
-                }
-                                }
                 for await transcript in processorTranscripts {
                      await broadcaster.publish(transcript)
                 }
-
-                await broadcaster.finish()
             }
             
             source.add(processor)

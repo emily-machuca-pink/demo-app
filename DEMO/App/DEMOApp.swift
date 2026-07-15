@@ -13,7 +13,11 @@ struct DEMOApp: App {
             ContentView(
                 viewModel: CameraViewModel(),
                 speechViewModel: SpeechViewModel(speechServices: speechServices),
-                videoTranscriptionViewModel: MediaTranscriptionViewModel(speechServices: speechServices)
+                videoTranscriptionViewModel: MediaTranscriptionViewModel(speechServices: speechServices),
+                aiViewModel: AIViewModel(
+                        speechServices: speechServices,
+                        aiService: DefaultAIService()
+                    )
             )
         }
     }

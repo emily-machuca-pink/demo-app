@@ -15,12 +15,13 @@ struct ContentView: View {
     private let viewModel: CameraViewModel
     private let speechViewModel: SpeechViewModel
     private let videoTranscriptionViewModel: MediaTranscriptionViewModel
-
+    private let aiViewModel: AIViewModel
     // MARK: - State Properties
 
     @State private var isCameraPresented = false
     @State private var isSpeechPresented = false
     @State private var isVideoTranscriptionPresented = false
+    @State private var isAIPresented = false
 
     // MARK: - Body
 
@@ -50,6 +51,13 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                Button {
+                    isAIPresented = true
+                } label: {
+                    Label("Foundation Models", systemImage: "sparkles")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
             }
             .padding()
             .navigationTitle("Speech Demo App")
@@ -62,6 +70,9 @@ struct ContentView: View {
             .sheet(isPresented: $isVideoTranscriptionPresented) {
                 MediaTranscriptionView(viewModel: videoTranscriptionViewModel)
             }
+            .sheet(isPresented: $isAIPresented) {
+                AIView(viewModel: aiViewModel)
+            }
         }
     }
 
@@ -70,10 +81,12 @@ struct ContentView: View {
     init(
         viewModel: CameraViewModel,
         speechViewModel: SpeechViewModel,
-        videoTranscriptionViewModel: MediaTranscriptionViewModel
+        videoTranscriptionViewModel: MediaTranscriptionViewModel,
+        aiViewModel: AIViewModel
     ) {
         self.viewModel = viewModel
         self.speechViewModel = speechViewModel
         self.videoTranscriptionViewModel = videoTranscriptionViewModel
+        self.aiViewModel = aiViewModel
     }
 }
